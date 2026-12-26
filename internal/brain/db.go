@@ -189,6 +189,7 @@ func (db *DB) migrate() error {
 	// one-shot `aida brain backfill-completed-at` subcommand (since removed -
 	// see git history) that walked the brain repo's git log.
 	db.conn.Exec(`ALTER TABLE tasks ADD COLUMN completed_at TEXT DEFAULT ''`)
+	db.conn.Exec(`ALTER TABLE tasks ADD COLUMN updated_at TEXT DEFAULT ''`)
 
 	// Idempotent: add claimed_by/lease_until columns if missing. Mirrors
 	// the internal/taskstate git-ref lease for humans reading brain.db-
@@ -821,16 +822,42 @@ type TaskRecord struct {
 	Tags        []string `json:"tags"`
 	Created     string   `json:"created"`
 	CompletedAt string   `json:"completed_at,omitempty"`
-	PagePath    string   `json:"page_path"`
-	Description string   `json:"description"`
-	IssueNumber int      `json:"issue_number,omitempty"`
-	TaskID      int      `json:"task_id,omitempty"`
+	// UpdatedAt is the last change made through aida (RFC3339). Empty for
+	// tasks last changed before this field existed - see LastChanged.
+	UpdatedAt   string `json:"updated_at,omitempty"`
+	PagePath    string `json:"page_path"`
+	Description string `json:"description"`
+	IssueNumber int    `json:"issue_number,omitempty"`
+	TaskID      int    `json:"task_id,omitempty"`
 	// ClaimedBy/LeaseUntil mirror the arbiter's git-ref lease
 	// (internal/taskstate) for humans - see taskFrontmatter's doc
 	// comment in tasks.go. Best-effort, not authoritative: the lease
 	// ref itself is the source of truth.
 	ClaimedBy  string `json:"claimed_by,omitempty"`
 	LeaseUntil string `json:"lease_until,omitempty"`
+}
+
+// LastChanged returns the best known time of the task's latest change:
+// UpdatedAt, else CompletedAt, else Created.
+func (t TaskRecord) LastChanged() string {
+	if t.UpdatedAt != "" {
+		return t.UpdatedAt
+	}
+	if t.CompletedAt != "" {
+		return t.CompletedAt
+	}
+	return t.Created
+}
+
+// TaskDay renders a task timestamp as a local YYYY-MM-DD date.
+func TaskDay(ts string) string {
+	if t, err := time.Parse(time.RFC3339, ts); err == nil {
+		return t.Local().Format("2006-01-02")
+	}
+	if len(ts) > 10 {
+		return ts[:10]
+	}
+	return ts
 }
 
 // PriorityTag returns the highest priority tag (p1 > p2 > p3), or "p3" if none.
@@ -873,20 +900,20 @@ func (db *DB) UpsertTask(t *TaskRecord) error {
 		completed = 1
 	}
 	_, err := db.conn.Exec(`
-		INSERT INTO tasks (slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, completed_at, claimed_by, lease_until)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO tasks (slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, completed_at, updated_at, claimed_by, lease_until)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(slug) DO UPDATE SET
 			title=excluded.title, status=excluded.status, completed=excluded.completed,
 			tags=excluded.tags, created=excluded.created, page_path=excluded.page_path,
 			description=excluded.description, issue_number=excluded.issue_number,
-			completed_at=excluded.completed_at,
+			completed_at=excluded.completed_at, updated_at=excluded.updated_at,
 			claimed_by=excluded.claimed_by, lease_until=excluded.lease_until,
 			task_id = CASE
 				WHEN excluded.task_id > 0 THEN excluded.task_id
 				WHEN tasks.task_id > 0 THEN tasks.task_id
 				ELSE excluded.task_id
 			END`,
-		t.Slug, t.Title, t.Status, completed, string(tags), t.Created, t.PagePath, t.Description, t.IssueNumber, t.TaskID, t.CompletedAt, t.ClaimedBy, t.LeaseUntil,
+		t.Slug, t.Title, t.Status, completed, string(tags), t.Created, t.PagePath, t.Description, t.IssueNumber, t.TaskID, t.CompletedAt, t.UpdatedAt, t.ClaimedBy, t.LeaseUntil,
 	)
 	if err != nil {
 		return err
@@ -942,9 +969,9 @@ func (db *DB) GetTaskByID(taskID int) (*TaskRecord, error) {
 	var completed int
 	var completedAt, claimedBy, leaseUntil sql.NullString
 	err := db.conn.QueryRow(
-		"SELECT slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, COALESCE(completed_at, ''), COALESCE(claimed_by, ''), COALESCE(lease_until, '') FROM tasks WHERE task_id = ?",
+		"SELECT slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, COALESCE(completed_at, ''), COALESCE(updated_at, ''), COALESCE(claimed_by, ''), COALESCE(lease_until, '') FROM tasks WHERE task_id = ?",
 		taskID,
-	).Scan(&t.Slug, &t.Title, &t.Status, &completed, &tagsJSON, &t.Created, &t.PagePath, &t.Description, &t.IssueNumber, &t.TaskID, &completedAt, &claimedBy, &leaseUntil)
+	).Scan(&t.Slug, &t.Title, &t.Status, &completed, &tagsJSON, &t.Created, &t.PagePath, &t.Description, &t.IssueNumber, &t.TaskID, &completedAt, &t.UpdatedAt, &claimedBy, &leaseUntil)
 	if err != nil {
 		return nil, err
 	}
@@ -971,7 +998,7 @@ func (db *DB) GetTaskByID(taskID int) (*TaskRecord, error) {
 // profile-tag convention aren't lost. Pass "" to disable isolation -
 // reserved for explicit cross-profile views (`aida tasks --all-profiles`).
 func (db *DB) ListTasks(showCompleted bool, tags []string, days, limit int, profileIsolation string, statuses []string) ([]TaskRecord, error) {
-	query := "SELECT slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, COALESCE(completed_at, ''), COALESCE(claimed_by, ''), COALESCE(lease_until, '') FROM tasks"
+	query := "SELECT slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, COALESCE(completed_at, ''), COALESCE(updated_at, ''), COALESCE(claimed_by, ''), COALESCE(lease_until, '') FROM tasks"
 	var conditions []string
 	var args []interface{}
 
@@ -1015,7 +1042,7 @@ func (db *DB) ListTasks(showCompleted bool, tags []string, days, limit int, prof
 		var tagsJSON string
 		var completed int
 		var completedAt, claimedBy, leaseUntil sql.NullString
-		if err := rows.Scan(&t.Slug, &t.Title, &t.Status, &completed, &tagsJSON, &t.Created, &t.PagePath, &t.Description, &t.IssueNumber, &t.TaskID, &completedAt, &claimedBy, &leaseUntil); err != nil {
+		if err := rows.Scan(&t.Slug, &t.Title, &t.Status, &completed, &tagsJSON, &t.Created, &t.PagePath, &t.Description, &t.IssueNumber, &t.TaskID, &completedAt, &t.UpdatedAt, &claimedBy, &leaseUntil); err != nil {
 			continue
 		}
 		t.Completed = completed != 0
@@ -1092,9 +1119,9 @@ func (db *DB) GetTask(slug string) (*TaskRecord, error) {
 	var completed int
 	var completedAt, claimedBy, leaseUntil sql.NullString
 	err := db.conn.QueryRow(
-		"SELECT slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, COALESCE(completed_at, ''), COALESCE(claimed_by, ''), COALESCE(lease_until, '') FROM tasks WHERE slug = ?",
+		"SELECT slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, COALESCE(completed_at, ''), COALESCE(updated_at, ''), COALESCE(claimed_by, ''), COALESCE(lease_until, '') FROM tasks WHERE slug = ?",
 		slug,
-	).Scan(&t.Slug, &t.Title, &t.Status, &completed, &tagsJSON, &t.Created, &t.PagePath, &t.Description, &t.IssueNumber, &t.TaskID, &completedAt, &claimedBy, &leaseUntil)
+	).Scan(&t.Slug, &t.Title, &t.Status, &completed, &tagsJSON, &t.Created, &t.PagePath, &t.Description, &t.IssueNumber, &t.TaskID, &completedAt, &t.UpdatedAt, &claimedBy, &leaseUntil)
 	if err != nil {
 		return nil, err
 	}
@@ -1117,7 +1144,7 @@ func (db *DB) FindTaskByPartialSlug(partial string) (*TaskRecord, error) {
 }
 
 func (db *DB) findTaskByPartialSlug(partial string, openOnly bool) (*TaskRecord, error) {
-	query := "SELECT slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, COALESCE(completed_at, ''), COALESCE(claimed_by, ''), COALESCE(lease_until, '') FROM tasks WHERE slug LIKE ?"
+	query := "SELECT slug, title, status, completed, tags, created, page_path, description, issue_number, task_id, COALESCE(completed_at, ''), COALESCE(updated_at, ''), COALESCE(claimed_by, ''), COALESCE(lease_until, '') FROM tasks WHERE slug LIKE ?"
 	if openOnly {
 		query += " AND completed = 0"
 	}
@@ -1133,7 +1160,7 @@ func (db *DB) findTaskByPartialSlug(partial string, openOnly bool) (*TaskRecord,
 		var tagsJSON string
 		var completed int
 		var completedAt, claimedBy, leaseUntil sql.NullString
-		if err := rows.Scan(&t.Slug, &t.Title, &t.Status, &completed, &tagsJSON, &t.Created, &t.PagePath, &t.Description, &t.IssueNumber, &t.TaskID, &completedAt, &claimedBy, &leaseUntil); err != nil {
+		if err := rows.Scan(&t.Slug, &t.Title, &t.Status, &completed, &tagsJSON, &t.Created, &t.PagePath, &t.Description, &t.IssueNumber, &t.TaskID, &completedAt, &t.UpdatedAt, &claimedBy, &leaseUntil); err != nil {
 			continue
 		}
 		t.Completed = completed != 0
@@ -1160,11 +1187,11 @@ func (db *DB) findTaskByPartialSlug(partial string, openOnly bool) (*TaskRecord,
 }
 
 // SetTaskStatus updates a task's status, the derived completed bit, and
-// the completed_at timestamp. Pass completedAt as the empty string to clear
+// the completed_at and updated_at timestamps. Pass completedAt as the empty string to clear
 // (e.g., when reopening). Callers handle "preserve across terminal swap"
 // at the brain layer; this function writes whatever timestamp it's given.
 // Returns an error if status is not one of the canonical values.
-func (db *DB) SetTaskStatus(slug, status, completedAt string) error {
+func (db *DB) SetTaskStatus(slug, status, completedAt, updatedAt string) error {
 	if !IsValidStatus(status) {
 		return fmt.Errorf("invalid status %q", status)
 	}
@@ -1173,8 +1200,8 @@ func (db *DB) SetTaskStatus(slug, status, completedAt string) error {
 		completed = 1
 	}
 	_, err := db.conn.Exec(
-		"UPDATE tasks SET status = ?, completed = ?, completed_at = ? WHERE slug = ?",
-		status, completed, completedAt, slug,
+		"UPDATE tasks SET status = ?, completed = ?, completed_at = ?, updated_at = ? WHERE slug = ?",
+		status, completed, completedAt, updatedAt, slug,
 	)
 	return err
 }

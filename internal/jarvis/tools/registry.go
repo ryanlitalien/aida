@@ -167,15 +167,16 @@ func (r *Registry) Run(ctx context.Context, name string, input json.RawMessage) 
 type tasksListInput struct {
 	Tag   string `json:"tag"`
 	Limit int    `json:"limit"`
+	Sort  string `json:"sort"`
 }
 
 func tasksListTool(b *brain.Brain) Tool {
 	return Tool{
 		Name: "tasks_list",
-		Description: "List the user's TODO/project tasks, sorted by priority (p1 > p2 > p3). " +
+		Description: "List the user's open TODO/project tasks, sorted by priority (p1 > p2 > p3) unless sort says otherwise. " +
 			"These are tasks the user has explicitly added to their task tracker. " +
 			"Filter by tag (e.g. 'acme-widgets', 'work', 'home'). " +
-			"Returns task title, status, priority tag, and id. " +
+			"Returns each task's title, status, priority tag, id, and the dates it was created and last updated. " +
 			"NOT for activity/personal-data history (workouts, sleep, fitness, " +
 			"health, finances, etc.) - use aida_query for those.",
 		Schema: map[string]interface{}{
@@ -183,6 +184,8 @@ func tasksListTool(b *brain.Brain) Tool {
 			"properties": map[string]interface{}{
 				"tag":   map[string]interface{}{"type": "string", "description": "filter by tag, e.g. 'acme-widgets'"},
 				"limit": map[string]interface{}{"type": "integer", "description": "max tasks to return (default 10)"},
+				"sort": map[string]interface{}{"type": "string", "enum": []string{"priority", "newest", "updated"},
+					"description": "priority (default); newest for the last or most recently added tasks; updated for the most recently changed"},
 			},
 		},
 		Run: func(_ context.Context, raw json.RawMessage) (string, error) {
@@ -201,12 +204,18 @@ func tasksListTool(b *brain.Brain) Tool {
 				tags = []string{in.Tag}
 			}
 			// open + in-progress (default visible statuses)
-			tasks, err := b.ListTasksByStatus([]string{"open", "in-progress"}, tags, 0, 100)
+			tasks, err := b.ListTasksByStatus([]string{"open", "in-progress"}, tags, 0, 0)
 			if err != nil {
 				return "", err
 			}
-			// sort: p1 first, p2 next, p3 last; within tier keep existing order
+			// default sort: p1 first, p2 next, p3 last; within tier keep existing order
 			sort.SliceStable(tasks, func(i, j int) bool {
+				switch in.Sort {
+				case "newest":
+					return tasks[i].Created > tasks[j].Created
+				case "updated":
+					return tasks[i].LastChanged() > tasks[j].LastChanged()
+				}
 				return priorityRank(tasks[i].PriorityTag()) < priorityRank(tasks[j].PriorityTag())
 			})
 			if len(tasks) > limit {
@@ -220,7 +229,8 @@ func tasksListTool(b *brain.Brain) Tool {
 			}
 			var sb strings.Builder
 			for i, t := range tasks {
-				fmt.Fprintf(&sb, "%d. [%s] %s (%s)\n", i+1, t.PriorityTag(), t.Title, t.Status)
+				fmt.Fprintf(&sb, "%d. [%s] %s (#%d, %s, created %s, updated %s)\n", i+1, t.PriorityTag(), t.Title, t.TaskID, t.Status,
+					brain.TaskDay(t.Created), brain.TaskDay(t.LastChanged()))
 			}
 			return strings.TrimRight(sb.String(), "\n"), nil
 		},
@@ -272,7 +282,8 @@ func taskGetTool(b *brain.Brain) Tool {
 			if dt := rec.DisplayTags(); dt != "" {
 				fmt.Fprintf(&sb, "Tags: %s\n", dt)
 			}
-			fmt.Fprintf(&sb, "Created: %s\n", rec.Created)
+			fmt.Fprintf(&sb, "Created: %s\n", brain.TaskDay(rec.Created))
+			fmt.Fprintf(&sb, "Updated: %s\n", brain.TaskDay(rec.LastChanged()))
 			if body != "" {
 				// Cap body at 1500 chars so a giant task doesn't blow
 				// the prompt budget. The model can re-fetch if needed.

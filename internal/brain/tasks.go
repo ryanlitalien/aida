@@ -21,6 +21,7 @@ type taskFrontmatter struct {
 	Tags        []string `yaml:"tags"`
 	Created     string   `yaml:"created"`
 	CompletedAt string   `yaml:"completed_at,omitempty"`
+	UpdatedAt   string   `yaml:"updated_at,omitempty"`
 	IssueNumber int      `yaml:"issue_number,omitempty"`
 	TaskID      int      `yaml:"task_id,omitempty"`
 	// ClaimedBy/LeaseUntil mirror the arbiter's git-ref lease
@@ -102,6 +103,7 @@ func (b *Brain) AddTask(title string, tags []string, body string) (*TaskRecord, 
 		Completed:   false,
 		Tags:        tags,
 		Created:     now.Format(time.RFC3339),
+		UpdatedAt:   now.Format(time.RFC3339),
 		PagePath:    pagePath,
 		Description: description,
 		TaskID:      taskID,
@@ -137,13 +139,14 @@ func (b *Brain) CompleteTask(slug string) (*TaskRecord, error) {
 	}
 
 	// Stamp completed_at unless already terminal (preserve first-completion date).
+	now := time.Now().UTC().Format(time.RFC3339)
 	completedAt := task.CompletedAt
 	if !task.Completed {
-		completedAt = time.Now().UTC().Format(time.RFC3339)
+		completedAt = now
 	}
 
 	// Update brain.db
-	if err := b.DB.SetTaskStatus(task.Slug, StatusDone, completedAt); err != nil {
+	if err := b.DB.SetTaskStatus(task.Slug, StatusDone, completedAt, now); err != nil {
 		return nil, fmt.Errorf("marking done in db: %w", err)
 	}
 
@@ -153,6 +156,7 @@ func (b *Brain) CompleteTask(slug string) (*TaskRecord, error) {
 		task.Completed = true
 		task.Status = "done"
 		task.CompletedAt = completedAt
+		task.UpdatedAt = now
 		if err := writeTaskFile(fullPath, task, body); err != nil {
 			return nil, fmt.Errorf("updating file: %w", err)
 		}
@@ -176,7 +180,8 @@ func (b *Brain) ReopenTask(slug string) (*TaskRecord, error) {
 		return task, nil
 	}
 
-	if err := b.DB.SetTaskStatus(task.Slug, StatusOpen, ""); err != nil {
+	now := time.Now().UTC().Format(time.RFC3339)
+	if err := b.DB.SetTaskStatus(task.Slug, StatusOpen, "", now); err != nil {
 		return nil, fmt.Errorf("marking open in db: %w", err)
 	}
 
@@ -185,6 +190,7 @@ func (b *Brain) ReopenTask(slug string) (*TaskRecord, error) {
 		task.Completed = false
 		task.Status = "open"
 		task.CompletedAt = ""
+		task.UpdatedAt = now
 		if err := writeTaskFile(fullPath, task, body); err != nil {
 			return nil, fmt.Errorf("updating file: %w", err)
 		}
@@ -217,16 +223,17 @@ func (b *Brain) SetTaskStatus(slug, status string) (*TaskRecord, error) {
 	wasCompleted := task.Completed
 	willBeCompleted := IsTerminalStatus(status)
 
+	now := time.Now().UTC().Format(time.RFC3339)
 	completedAt := task.CompletedAt
 	switch {
 	case !wasCompleted && willBeCompleted:
-		completedAt = time.Now().UTC().Format(time.RFC3339)
+		completedAt = now
 	case wasCompleted && !willBeCompleted:
 		completedAt = ""
 		// terminal -> terminal: preserve existing completedAt (already set above)
 	}
 
-	if err := b.DB.SetTaskStatus(task.Slug, status, completedAt); err != nil {
+	if err := b.DB.SetTaskStatus(task.Slug, status, completedAt, now); err != nil {
 		return nil, fmt.Errorf("setting status in db: %w", err)
 	}
 
@@ -235,6 +242,7 @@ func (b *Brain) SetTaskStatus(slug, status string) (*TaskRecord, error) {
 		task.Status = status
 		task.Completed = willBeCompleted
 		task.CompletedAt = completedAt
+		task.UpdatedAt = now
 		if err := writeTaskFile(fullPath, task, body); err != nil {
 			return nil, fmt.Errorf("updating file: %w", err)
 		}
@@ -331,6 +339,12 @@ func (b *Brain) UpdateTask(slug string, patch TaskPatch) (*TaskRecord, error) {
 	}
 	if patch.LeaseUntil != nil {
 		current.LeaseUntil = *patch.LeaseUntil
+	}
+
+	// A lease claim is bookkeeping, not an edit to the task.
+	if patch.Title != nil || patch.Body != nil || patch.Tags != nil || patch.Status != nil ||
+		len(patch.AddTags) > 0 || len(patch.RemoveTags) > 0 {
+		current.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
 
 	if err := writeTaskFile(fullPath, current, body); err != nil {
@@ -619,6 +633,17 @@ func (b *Brain) SyncTaskSeqFromDisk() error {
 	return b.DB.BumpTaskSeq(maxID + 1)
 }
 
+// TouchTask records that a task's file was just edited by hand.
+func (b *Brain) TouchTask(slug string) error {
+	path := b.TaskFilePath(slug)
+	record, body, err := parseTaskFile(path)
+	if err != nil {
+		return err
+	}
+	record.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	return writeTaskFile(path, record, body)
+}
+
 // ReindexTask re-parses a single task file and updates brain.db.
 func (b *Brain) ReindexTask(slug string) error {
 	path := b.TaskFilePath(slug)
@@ -713,6 +738,7 @@ func writeTaskFile(path string, record *TaskRecord, body string) error {
 		Tags:        record.Tags,
 		Created:     record.Created,
 		CompletedAt: record.CompletedAt,
+		UpdatedAt:   record.UpdatedAt,
 		IssueNumber: record.IssueNumber,
 		TaskID:      record.TaskID,
 		ClaimedBy:   record.ClaimedBy,
@@ -786,6 +812,7 @@ func parseTaskFile(path string) (*TaskRecord, string, error) {
 		Tags:        fm.Tags,
 		Created:     fm.Created,
 		CompletedAt: fm.CompletedAt,
+		UpdatedAt:   fm.UpdatedAt,
 		PagePath:    "", // caller sets this
 		Description: title,
 		IssueNumber: fm.IssueNumber,

@@ -386,7 +386,7 @@ func (s *Server) toolsList() toolsListResult {
 			},
 			{
 				Name:        "tasks_get",
-				Description: "Get a brain task's structured metadata (slug, title, status, tags, task_id, issue_number, completed_at) as JSON. completed_at is the RFC3339 timestamp of when the task entered a terminal status (done/closed); empty for non-terminal tasks.",
+				Description: "Get a brain task's structured metadata (slug, title, status, tags, task_id, issue_number, created, updated_at, completed_at) as JSON. updated_at is empty for tasks last changed before it was tracked. completed_at is the RFC3339 timestamp of when the task entered a terminal status (done/closed); empty for non-terminal tasks.",
 				InputSchema: inputSchema{
 					Type: "object",
 					Properties: map[string]propDef{
@@ -634,7 +634,8 @@ func (s *Server) dispatchLocal(params toolCallParams) toolResult {
 		}
 		var out strings.Builder
 		for _, t := range tasks {
-			fmt.Fprintf(&out, "#%d [%s] %s %s %s\n", t.TaskID, t.Status, t.PriorityTag(), t.Title, t.DisplayTags())
+			fmt.Fprintf(&out, "#%d [%s] %s %s %s (created %s, updated %s)\n", t.TaskID, t.Status, t.PriorityTag(), t.Title, t.DisplayTags(),
+				brain.TaskDay(t.Created), brain.TaskDay(t.LastChanged()))
 		}
 		return textResult(out.String())
 

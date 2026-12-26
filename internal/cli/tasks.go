@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -556,12 +557,19 @@ func newTasksEditCmd() *cobra.Command {
 			editor := cfg.GetEditor()
 			filePath := b.TaskFilePath(task.Slug)
 
+			before, _ := os.ReadFile(filePath)
 			editorCmd := exec.Command(editor, filePath)
 			editorCmd.Stdin = os.Stdin
 			editorCmd.Stdout = os.Stdout
 			editorCmd.Stderr = os.Stderr
 			if err := editorCmd.Run(); err != nil {
 				return fmt.Errorf("editor failed: %w", err)
+			}
+
+			if after, err := os.ReadFile(filePath); err == nil && !bytes.Equal(before, after) {
+				if err := b.TouchTask(task.Slug); err != nil {
+					return fmt.Errorf("stamp update time: %w", err)
+				}
 			}
 
 			// Re-index the task after editing
@@ -941,24 +949,21 @@ func runTasksDisplay(tasks []brain.TaskRecord, tags []string, showAll bool, days
 	header += " (" + strings.Join(filters, ", ") + ")"
 	fmt.Println(header + ":\n")
 	if showStatus {
-		fmt.Printf("  %-5s %-3s %-10s %-4s %-24s %s\n", "#", " ", "DATE", "PRI", "TITLE", "TAGS")
-		fmt.Printf("  %-5s %-3s %-10s %-4s %-24s %s\n", "-----", "---", "----------", "----", "------------------------", "----")
+		fmt.Printf("  %-5s %-3s %-10s %-10s %-4s %-24s %s\n", "#", " ", "CREATED", "UPDATED", "PRI", "TITLE", "TAGS")
+		fmt.Printf("  %-5s %-3s %-10s %-10s %-4s %-24s %s\n", "-----", "---", "----------", "----------", "----", "------------------------", "----")
 	} else {
-		fmt.Printf("  %-5s %-10s %-4s %-24s %s\n", "#", "DATE", "PRI", "TITLE", "TAGS")
-		fmt.Printf("  %-5s %-10s %-4s %-24s %s\n", "-----", "----------", "----", "------------------------", "----")
+		fmt.Printf("  %-5s %-10s %-10s %-4s %-24s %s\n", "#", "CREATED", "UPDATED", "PRI", "TITLE", "TAGS")
+		fmt.Printf("  %-5s %-10s %-10s %-4s %-24s %s\n", "-----", "----------", "----------", "----", "------------------------", "----")
 	}
 
 	for _, t := range tasks {
-		date := t.Created
-		if len(date) >= 10 {
-			date = date[:10]
-		}
+		date, updated := brain.TaskDay(t.Created), brain.TaskDay(t.LastChanged())
 		displayTags := t.DisplayTags()
 		num := fmt.Sprintf("#%d", t.TaskID)
 		if showStatus {
-			fmt.Printf("  %-5s [%s] %s  %-4s %-24s %s\n", num, statusCode(t.Status), date, t.PriorityTag(), t.Title, displayTags)
+			fmt.Printf("  %-5s [%s] %-10s %-10s %-4s %-24s %s\n", num, statusCode(t.Status), date, updated, t.PriorityTag(), t.Title, displayTags)
 		} else {
-			fmt.Printf("  %-5s %s  %-4s %-24s %s\n", num, date, t.PriorityTag(), t.Title, displayTags)
+			fmt.Printf("  %-5s %-10s %-10s %-4s %-24s %s\n", num, date, updated, t.PriorityTag(), t.Title, displayTags)
 		}
 	}
 

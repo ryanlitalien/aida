@@ -1538,3 +1538,90 @@ func TestLeaseMirror_RoundTrip(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+// updated_at must move on real edits, stay put on lease bookkeeping, and
+// reach both the file and brain.db.
+func TestUpdatedAtTracking(t *testing.T) {
+	dir := t.TempDir()
+	db, err := OpenDB(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	b := &Brain{Path: dir, DB: db, Embeddings: NewEmbeddingClient(""), profile: "test"}
+	task, err := b.AddTask("Track updates", nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.UpdatedAt != task.Created {
+		t.Errorf("new task UpdatedAt = %q, want Created %q", task.UpdatedAt, task.Created)
+	}
+
+	const old = "2020-01-01T00:00:00Z"
+	reset := func() {
+		t.Helper()
+		rec, body, err := parseTaskFile(b.TaskFilePath(task.Slug))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec.UpdatedAt = old
+		if err := writeTaskFile(b.TaskFilePath(task.Slug), rec, body); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.ReindexTask(task.Slug); err != nil {
+			t.Fatal(err)
+		}
+	}
+	who, title := "agent", "Renamed"
+	for _, tc := range []struct {
+		name  string
+		moves bool
+		do    func() error
+	}{
+		{"lease only", false, func() error { _, err := b.UpdateTask(task.Slug, TaskPatch{ClaimedBy: &who}); return err }},
+		{"title", true, func() error { _, err := b.UpdateTask(task.Slug, TaskPatch{Title: &title}); return err }},
+		{"status", true, func() error { _, err := b.SetTaskStatus(task.Slug, StatusHold); return err }},
+		{"complete", true, func() error { _, err := b.CompleteTask(task.Slug); return err }},
+		{"reopen", true, func() error { _, err := b.ReopenTask(task.Slug); return err }},
+		{"hand edit", true, func() error {
+			if err := b.TouchTask(task.Slug); err != nil {
+				return err
+			}
+			return b.ReindexTask(task.Slug)
+		}},
+	} {
+		reset()
+		if err := tc.do(); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		got, err := db.GetTask(task.Slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, _, err := parseTaskFile(b.TaskFilePath(task.Slug))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.UpdatedAt != file.UpdatedAt {
+			t.Errorf("%s: db %q and file %q disagree", tc.name, got.UpdatedAt, file.UpdatedAt)
+		}
+		if moved := got.UpdatedAt != old; moved != tc.moves {
+			t.Errorf("%s: moved = %v, want %v", tc.name, moved, tc.moves)
+		}
+	}
+}
+
+func TestLastChangedFallback(t *testing.T) {
+	r := TaskRecord{Created: "a"}
+	if r.LastChanged() != "a" {
+		t.Error("want Created")
+	}
+	r.CompletedAt = "b"
+	if r.LastChanged() != "b" {
+		t.Error("want CompletedAt")
+	}
+	r.UpdatedAt = "c"
+	if r.LastChanged() != "c" {
+		t.Error("want UpdatedAt")
+	}
+}

@@ -133,6 +133,7 @@
   }
   li.task .task-body.loading { color: var(--muted); font-family: inherit; font-style: italic; }
   li.task .task-body.err-body { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+  .task-dates { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .completed-at {
     font-size: 10.5px; color: var(--st-done-fg); font-weight: 500;
     font-variant-numeric: tabular-nums;
@@ -575,6 +576,16 @@
     pill.dataset.status = t.status;
     pill.textContent = t.status;
     meta.appendChild(pill);
+
+    const dates = document.createElement("span");
+    dates.className = "task-dates";
+    dates.textContent = "added " + formatCompletedAt(t.created);
+    dates.title = "Created " + t.created;
+    if (t.updated_at && t.updated_at !== t.created) {
+      dates.textContent += " · updated " + formatCompletedAt(t.updated_at);
+      dates.title += ", updated " + t.updated_at;
+    }
+    meta.appendChild(dates);
 
     if (t.completed_at) {
       const ca = document.createElement("span");
@@ -1218,7 +1229,7 @@
     return s.trim();
   }
 
-  // Render a `completed_at` RFC3339 timestamp as a compact local date.
+  // Render an RFC3339 timestamp as a compact local date.
   function formatCompletedAt(ts) {
     const d = new Date(ts);
     if (isNaN(d.getTime())) return ts;
