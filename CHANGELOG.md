@@ -6,6 +6,11 @@ If another PR merges first and claims the version heading you were targeting, re
 
 On every merge to `main`, the `release` job re-computes the same next version, tags it, and publishes a GitHub release using that version's changelog section as the release notes.
 
+## v1.16.0
+
+- Security: text written by the LLM can no longer run as shell code in library sources (#26). `exec`, Notion, `grep` and `git` sources used to put the query into a `sh -c` string. `exec` and Notion templates now receive it as arguments that the shell never parses, and `grep` and `git` run without a shell. Unquoted `{query}` is split into arguments and `"{query}"` stays one argument, so templates such as `gh {query}` keep working. The built-in `claude` source passes the query as one prompt, so it cannot add flags, and `git` sources ignore `--output`.
+- Check your own templates if they do one of these. A template that puts `{query}` inside code for another interpreter (`sh -c "tool {query}"`, `python3 -c "...{query}..."`, `eval`, a quoted `ssh` command) now fails with a message that shows the safe form. A quoted heredoc (`<<'END'`) no longer fills in `{query}`; use `printf '%s' "{query}" | tool`. Pipes and redirects written by the LLM are passed as plain text.
+
 ## v1.15.0
 
 - README: new "Picking the lane: the arbiter" section after the autonomous loop, covering how a task's data class and `~/.aida/lanes.yaml` pick the lane, where headroom comes from (`aida models`, `aida burndown capacity`), what happens when a lane runs dry (HANDOFF.md at 90 percent, fail-open limit signals, the git-ref lease), and the five commands to go from a copied `examples/lanes.yaml` to an overnight wave. The Commands block gains an arbiter and capacity group.

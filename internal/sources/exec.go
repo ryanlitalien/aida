@@ -42,21 +42,16 @@ func (a *ExecAdapter) Execute(ctx context.Context, command string, src config.So
 		return result, nil
 	}
 
-	// Apply variable substitutions
-	cmdStr = a.substituteVars(cmdStr, command, src)
-	// Also reject if substitution result is just the placeholder.
-	if isNoTemplatePlaceholder(cmdStr) {
-		result.Status = "empty"
-		result.Summary = "no exec template matched this question (LLM returned NO_MATCHING_TEMPLATE)"
-		return result, nil
-	}
+	// Fill in the config values. The query is LLM text, so it is not part
+	// of this: runTemplate passes it to the command without shell parsing.
+	cmdStr = a.substituteVars(cmdStr, src)
 
 	opts := execx.RunOpts{Timeout: execTimeout}
 	if src.Path != "" {
 		opts.Dir = config.ExpandPath(src.Path)
 	}
 
-	res, err := execx.RunShell(ctx, cmdStr, opts)
+	res, err := runTemplate(ctx, cmdStr, command, opts)
 	if res.TimedOut {
 		result.Status = "timeout"
 		result.Summary = fmt.Sprintf("Command timed out after %s", execTimeout)
@@ -124,17 +119,19 @@ func (a *ExecAdapter) resolveTemplate(command string, src config.Source) string 
 	return ""
 }
 
-// substituteVars replaces template variables in the command string.
-func (a *ExecAdapter) substituteVars(cmdStr, command string, src config.Source) string {
+// substituteVars replaces the template variables that come from the source's
+// own config. {query} is left in place for runTemplate.
+func (a *ExecAdapter) substituteVars(cmdStr string, src config.Source) string {
 	replacements := map[string]string{
-		"{query}": command,
-		"{path}":  config.ExpandPath(src.Path),
+		"{path}": config.ExpandPath(src.Path),
 	}
 
 	// Add any asset paths as variables
 	for key, val := range src.Assets {
 		replacements[fmt.Sprintf("{%s}", key)] = config.ExpandPath(val)
 	}
+
+	delete(replacements, queryPlaceholder)
 
 	for placeholder, value := range replacements {
 		cmdStr = strings.ReplaceAll(cmdStr, placeholder, value)
