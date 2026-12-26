@@ -6,6 +6,13 @@ If another PR merges first and claims the version heading you were targeting, re
 
 On every merge to `main`, the `release` job re-computes the same next version, tags it, and publishes a GitHub release using that version's changelog section as the release notes.
 
+## v1.16.0
+
+- Phone voice turns can use a local speech server on an NVIDIA card: `scripts/stt/server.py` keeps faster-whisper `large-v3-turbo` loaded, and `serve.lmd_stt_url` points the LMD handler at it through the new `stt.Remote`. On minty a short clip takes about 0.4 s instead of 23 to 100 s. If the server is down or errors, the turn falls back to whisper.cpp with `lmd_whisper_model`. The server listens on loopback only and never stores audio or logs transcripts. Setup is in `scripts/stt/README.md`.
+- The default Claude model, the voice model, and the example trivial lane move from Haiku 4.5 to `claude-haiku-5-5`, with its price added to the cost table. New `internal/claudecompat` drops sampling parameters for that model and turns its default thinking off unless the caller sets it, so 512-token voice replies aren't used up by thinking. Safety refusals now produce a spoken sentence in voice turns and an error in the engine instead of an empty reply.
+
+- Tasks record when they last changed: `updated_at` in the task file and brain.db, stamped by every add, edit, status change, and `aida tasks edit`, but not by lease claims. `aida tasks`, the tasks web page, the MCP `tasks_list`, and the voice `tasks_list`/`task_get` tools show created and updated dates. Tasks from before this fall back to their completed or created date. The voice list can also sort by `newest` or `updated`, so "what's the last task I added" gets a real answer.
+
 ## v1.15.0
 
 - README: new "Picking the lane: the arbiter" section after the autonomous loop, covering how a task's data class and `~/.aida/lanes.yaml` pick the lane, where headroom comes from (`aida models`, `aida burndown capacity`), what happens when a lane runs dry (HANDOFF.md at 90 percent, fail-open limit signals, the git-ref lease), and the five commands to go from a copied `examples/lanes.yaml` to an overnight wave. The Commands block gains an arbiter and capacity group.
