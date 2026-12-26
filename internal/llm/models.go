@@ -58,7 +58,9 @@ var BuiltinPricing = map[string]ModelPricing{
 	// this over-reports slightly until then.
 	"claude-sonnet-5":   {InputPerM: 3.00, OutputPerM: 15.00},
 	"claude-sonnet-4-6": {InputPerM: 3.00, OutputPerM: 15.00},
-	"claude-haiku-4-5":  {InputPerM: 1.00, OutputPerM: 5.00},
+	// Rate for prompts up to 100k tokens; longer prompts bill 0.50/2.50.
+	"claude-haiku-5-5": {InputPerM: 0.10, OutputPerM: 0.50},
+	"claude-haiku-4-5": {InputPerM: 1.00, OutputPerM: 5.00},
 	// OpenAI GPT-5.6 family (post 2026-07-30 price cut). The bare
 	// "gpt-5.6" ID is an alias that routes to Sol.
 	"gpt-5.6":       {InputPerM: 5.00, OutputPerM: 30.00},

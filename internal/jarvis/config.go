@@ -33,7 +33,7 @@ type Config struct {
 	ElevenLabsSpeed      float64 `yaml:"elevenlabs_speed"`      // 0.7-1.2; default 1.0
 
 	// LLM
-	Model     string  `yaml:"model"` // anthropic model id, e.g. claude-haiku-4-5
+	Model     string  `yaml:"model"` // anthropic model id, e.g. claude-haiku-5-5
 	MaxTokens int     `yaml:"max_tokens"`
 	Temp      float64 `yaml:"temperature"`
 
@@ -111,7 +111,7 @@ func DefaultConfig() Config {
 		ElevenLabsSimilarity: 1.0,
 		ElevenLabsStyle:      0.05,
 		ElevenLabsSpeed:      0.85,
-		Model:                "claude-haiku-4-5",
+		Model:                "claude-haiku-5-5",
 		MaxTokens:            512,
 		Temp:                 0.7,
 		WakeWord:             "ok jarvis",

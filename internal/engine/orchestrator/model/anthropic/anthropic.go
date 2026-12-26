@@ -13,6 +13,7 @@ import (
 	sdk "github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
 
+	"github.com/ryanlitalien/aida/internal/claudecompat"
 	"github.com/ryanlitalien/aida/internal/engine/orchestrator/model"
 )
 
@@ -248,6 +249,7 @@ func buildParams(modelID string, req model.Request) (sdk.MessageNewParams, error
 	if len(req.StopSequences) > 0 {
 		params.StopSequences = req.StopSequences
 	}
+	claudecompat.Apply(&params)
 	return params, nil
 }
 

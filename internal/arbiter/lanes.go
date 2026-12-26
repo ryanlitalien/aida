@@ -355,7 +355,7 @@ func DefaultConfig() *Config {
 				Models: map[string]string{
 					RoleExecutor: "claude-sonnet-5",
 					RoleThinker:  "claude-opus-5",
-					RoleTrivial:  "claude-haiku-4-5-20251001",
+					RoleTrivial:  "claude-haiku-5-5",
 				},
 				Note: "Example: a personal subscription plan, claude CLI, personal config dir. Cheapest lane -- always tried first.",
 			},

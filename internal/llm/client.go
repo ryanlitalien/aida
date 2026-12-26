@@ -8,7 +8,7 @@ import (
 
 const (
 	// DefaultModel is Claude Haiku for fast, cost-effective inference.
-	DefaultModel = "claude-haiku-4-5-20251001"
+	DefaultModel = "claude-haiku-5-5"
 
 	// DefaultOllamaModel is the model to use when running offline via Ollama.
 	DefaultOllamaModel = "qwen3:8b"

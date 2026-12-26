@@ -31,7 +31,7 @@ lanes:
     models:
       executor: claude-sonnet-5
       thinker: claude-opus-5
-      trivial: claude-haiku-4-5-20251001
+      trivial: claude-haiku-5-5
     note: >-
       Example: a personal subscription plan, claude CLI, personal config
       dir. Cheapest lane -- always tried first.

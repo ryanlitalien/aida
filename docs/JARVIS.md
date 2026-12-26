@@ -229,7 +229,7 @@ Defaults in code (`internal/jarvis/config.go`):
 | `WakeWord` | `"ok jarvis"` | Cosmetic; the regex hard-codes accepted variants |
 | `Greeting` | `"Good morning, sir."` | Spoken on `aida jarvis greet` |
 | `Home` | `"Example City, ST"` | Default location for `weather` and time-zone-relative queries |
-| `Model` | `"claude-haiku-4-5"` | LLM via Anthropic SDK |
+| `Model` | `"claude-haiku-5-5"` | LLM via Anthropic SDK |
 | `MaxTokens` | `512` | Cap reply length so TTS doesn't run forever |
 | `Temp` | `0.7` | LLM temperature |
 | `PiperBin` | `~/.aida/jarvis/bin/piper` | Vendored native binary |

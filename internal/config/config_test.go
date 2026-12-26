@@ -13,8 +13,8 @@ import (
 func TestDefaultConfig(t *testing.T) {
 	cfg := DefaultConfig()
 
-	if cfg.Model.Primary != "claude-haiku-4-5-20251001" {
-		t.Errorf("expected primary model claude-haiku-4-5-20251001, got %s", cfg.Model.Primary)
+	if cfg.Model.Primary != "claude-haiku-5-5" {
+		t.Errorf("expected primary model claude-haiku-5-5, got %s", cfg.Model.Primary)
 	}
 	if cfg.ActiveProfile != "auto" {
 		t.Errorf("expected active_profile 'auto', got %s", cfg.ActiveProfile)

@@ -13,6 +13,7 @@ import (
 	anthropic "github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
 
+	"github.com/ryanlitalien/aida/internal/claudecompat"
 	"github.com/ryanlitalien/aida/internal/jarvis/tools"
 )
 
@@ -406,11 +407,19 @@ func (c *Client) AskWithHistory(ctx context.Context, history []TurnPair, recallP
 			Tools:    toolParams,
 		}
 
+		claudecompat.Apply(&params)
+
 		llmStart := time.Now()
 		msg, err := c.client.Messages.New(ctx, params)
 		stats.LLMMs += time.Since(llmStart).Milliseconds()
 		if err != nil {
 			return "", stats, fmt.Errorf("anthropic call: %w", err)
+		}
+
+		// A safety refusal carries no usable text; say so rather than
+		// returning an empty reply that would be spoken as silence.
+		if msg.StopReason == anthropic.StopReasonRefusal {
+			return "Sorry, I can't help with that one.", stats, nil
 		}
 
 		// Did Claude call any tools?

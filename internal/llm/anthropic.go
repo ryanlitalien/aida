@@ -7,6 +7,7 @@ import (
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/ryanlitalien/aida/internal/claudecompat"
 )
 
 // AnthropicProvider implements Provider for the Anthropic messages API.
@@ -45,11 +46,15 @@ func (p *AnthropicProvider) Complete(ctx context.Context, req Request) (*Respons
 		params.Temperature = anthropic.Float(*req.Temperature)
 	}
 
+	claudecompat.Apply(&params)
 	msg, err := p.client.Messages.New(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic completion failed: %w", err)
 	}
 
+	if msg.StopReason == anthropic.StopReasonRefusal {
+		return nil, fmt.Errorf("anthropic: %s declined this request", req.Model)
+	}
 	return p.buildResponse(msg, start), nil
 }
 
@@ -81,11 +86,15 @@ func (p *AnthropicProvider) CompleteJSON(ctx context.Context, req Request, schem
 		},
 	}
 
+	claudecompat.Apply(&params)
 	msg, err := p.client.Messages.New(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic json completion failed: %w", err)
 	}
 
+	if msg.StopReason == anthropic.StopReasonRefusal {
+		return nil, fmt.Errorf("anthropic: %s declined this request", req.Model)
+	}
 	return p.buildResponse(msg, start), nil
 }
 

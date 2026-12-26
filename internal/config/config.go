@@ -776,7 +776,7 @@ func SaveConfig(cfg *Config) error {
 func DefaultConfig() *Config {
 	return &Config{
 		Model: ModelConfig{
-			Primary:     "claude-haiku-4-5-20251001",
+			Primary:     "claude-haiku-5-5",
 			Fallback:    "gemini-3.7-flash",
 			OfflineMode: false,
 		},
