@@ -1,0 +1,15 @@
+# systemd user unit for the graphics-card speech server (see README.md here).
+[Unit]
+Description=aida speech-to-text server (faster-whisper on the graphics card)
+RequiresMountsFor=/mnt/storage
+
+[Service]
+Environment=STT=/mnt/storage/aida-stt
+Environment=LD_LIBRARY_PATH=/mnt/storage/aida-stt/venv/lib/python3.12/site-packages/nvidia/cublas/lib:/mnt/storage/aida-stt/venv/lib/python3.12/site-packages/nvidia/cudnn/lib
+Environment=HF_HUB_OFFLINE=1
+ExecStart=/mnt/storage/aida-stt/venv/bin/python -I /mnt/storage/aida-stt/server.py --model ${STT}/models/large-v3-turbo --port 1219
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

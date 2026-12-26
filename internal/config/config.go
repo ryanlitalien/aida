@@ -414,6 +414,12 @@ type ServeConfig struct {
 	// ~/.aida/jarvis/models/ggml-small.en.bin) to trade latency for
 	// accuracy on capable hardware.
 	LMDWhisperModel string `yaml:"lmd_whisper_model,omitempty"`
+	// LMDSTTURL points the LMD turn handler at a local speech server that
+	// keeps a model loaded on a graphics card (scripts/stt/server.py), e.g.
+	// http://127.0.0.1:1219. Empty uses whisper.cpp only. When set,
+	// LMDWhisperModel is the fallback for when the server is unreachable, so
+	// a host that syncs this config without running the server still works.
+	LMDSTTURL string `yaml:"lmd_stt_url,omitempty"`
 }
 
 // ResolveMicPrefer returns the mic-preference list for the given machine name:

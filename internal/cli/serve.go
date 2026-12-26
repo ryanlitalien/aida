@@ -483,11 +483,12 @@ func runHTTPDaemon(cfg *config.Config, profileName string, port int, enableJarvi
 	// down the rest of the daemon.
 	var lmdSrv *http.Server
 	if enableLMD {
-		var lmdWhisperModel string
+		var lmdWhisperModel, lmdSTTURL string
 		if p, ok := cfg.Profiles[profileName]; ok && p.Serve != nil {
 			lmdWhisperModel = p.Serve.LMDWhisperModelPath()
+			lmdSTTURL = p.Serve.LMDSTTURL
 		}
-		lmdSrv = startLMDServer(assistant, aidaAssistant, lmdPort, lmdWhisperModel)
+		lmdSrv = startLMDServer(assistant, aidaAssistant, lmdPort, lmdWhisperModel, lmdSTTURL)
 	}
 
 	// Menu LAN listener: same separate-mux pattern as LMD above, but with
@@ -774,8 +775,9 @@ func runHTTPDaemon(cfg *config.Config, profileName string, port int, enableJarvi
 // serve.lmd_whisper_model); empty falls back to stt.TinyEnModelPath() - see
 // that function's doc comment for why LMD defaults away from Whisper's own
 // zero-value default (small.en), which assumes GPU-accelerated hardware LMD
-// may not have.
-func startLMDServer(primary, twin *jarvis.Assistant, port int, whisperModel string) *http.Server {
+// may not have. sttURL (serve.lmd_stt_url), when set, sends audio to a local
+// speech server first and keeps the whisper.cpp model as its fallback.
+func startLMDServer(primary, twin *jarvis.Assistant, port int, whisperModel, sttURL string) *http.Server {
 	if primary == nil {
 		fmt.Fprintln(os.Stderr, "⚠️  --lmd requires Jarvis (drop --no-jarvis); LMD listener not started")
 		return nil
@@ -839,6 +841,11 @@ func startLMDServer(primary, twin *jarvis.Assistant, port int, whisperModel stri
 		model = stt.TinyEnModelPath()
 	}
 
+	var transcriber lmd.Transcriber = &stt.Whisper{Model: model}
+	if sttURL != "" {
+		transcriber = &stt.Remote{URL: sttURL, Fallback: transcriber}
+	}
+
 	// Best-effort audit logging - see lmd.Deps.Audit's doc comment. A
 	// failure to open the audit log (e.g. a permissions problem under
 	// ~/.aida/brain) must never block LMD from starting; it just runs
@@ -851,7 +858,7 @@ func startLMDServer(primary, twin *jarvis.Assistant, port int, whisperModel stri
 
 	mux := http.NewServeMux()
 	lmd.New(mux, lmd.Deps{
-		Transcriber:    &stt.Whisper{Model: model},
+		Transcriber:    transcriber,
 		Personas:       personas,
 		DefaultPersona: defaultPersona,
 		Token:          token,
