@@ -38,9 +38,8 @@ func (a *NotionAdapter) Execute(ctx context.Context, command string, src config.
 	if tmpl, ok := src.Exec["query"]; ok {
 		cmdStr = tmpl
 	}
-	cmdStr = strings.ReplaceAll(cmdStr, "{query}", command)
 
-	res, err := execx.RunShell(ctx, cmdStr, execx.RunOpts{Timeout: notionTimeout})
+	res, err := runTemplate(ctx, cmdStr, command, execx.RunOpts{Timeout: notionTimeout})
 	if res.TimedOut {
 		result.Status = "timeout"
 		result.Summary = "Notion query timed out after 30 seconds"

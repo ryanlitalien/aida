@@ -510,4 +510,6 @@ Hook-triggered harvest alone has a gap: a session's LAST hook can fire while the
 
 ## Library load-time validator
 
-`internal/library/sources.go` rejects sources whose `exec.query` is a bare `{query}` passthrough (Phase 1.4). Without a real command prefix, `sh -c "<LLM output>"` shell-injects whenever the LLM emits prose. Rejected sources are dropped from the registry with a `ui.PrintVerbose` warning; `aida lint` surfaces them explicitly.
+`internal/library/sources.go` rejects sources whose `exec.query` is a bare `{query}` passthrough (Phase 1.4). Without a real command prefix, the LLM would choose which program runs. Rejected sources are dropped from the registry with a `ui.PrintVerbose` warning; `aida lint` surfaces them explicitly.
+
+A command prefix is not what makes `{query}` safe. `runTemplate` in `internal/sources/command.go` does that: the query never becomes part of the shell script. Unquoted `{query}` is split into arguments, quoted `"{query}"` stays one argument, and nothing in it is expanded or run. Templates that would hand the query to a second parser (`sh -c "tool {query}"`, `python3 -c "...{query}..."`, `eval`, a quoted `ssh` command) are refused when they run. Never build a shell string from LLM output; use `runTemplate`, or `execx.Run` with separate arguments.

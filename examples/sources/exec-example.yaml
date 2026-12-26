@@ -1,6 +1,7 @@
 # Worked example: an "exec" tool source. `exec.query` MUST have a real
 # command prefix before `{query}` -- the library loader rejects a bare
-# `{query}` outright (it would shell-inject whatever the LLM writes). Swap
+# `{query}` outright (the LLM would choose which program runs). Quoted, the
+# query is one argument; unquoted, it is split into several. Swap
 # `shield-db` for a real CLI on your PATH, or delete this file if you don't
 # have a query tool to wire up.
 type: tool

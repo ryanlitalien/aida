@@ -93,6 +93,14 @@ func (a *GitAdapter) Execute(ctx context.Context, command string, src config.Sou
 		args = strings.TrimSpace(args + " --all")
 	}
 	finalArgs := strings.TrimSpace(args + " " + gitForcedFormat)
+	// Split without a shell, then drop --output (git also accepts
+	// shortened forms): it would let the query write to any file.
+	var logArgs []string
+	for _, arg := range splitWords(finalArgs) {
+		if !strings.HasPrefix(arg, "--ou") {
+			logArgs = append(logArgs, arg)
+		}
+	}
 
 	rootPath := config.ExpandPath(src.Path)
 	if rootPath == "" {
@@ -119,8 +127,7 @@ func (a *GitAdapter) Execute(ctx context.Context, command string, src config.Sou
 	var artifacts []Artifact
 	perRepoSuccess := 0
 	for _, repo := range repos {
-		cmdLine := fmt.Sprintf("git -C %q log %s 2>/dev/null", repo, finalArgs)
-		res, err := execx.RunShell(execCtx, cmdLine, execx.RunOpts{})
+		res, err := execx.Run(execCtx, "git", append([]string{"-C", repo, "log"}, logArgs...), execx.RunOpts{})
 		if err != nil {
 			continue
 		}

@@ -35,7 +35,7 @@ var BuiltinToolSources = map[string]*Source{
 			"claude", "code",
 		},
 		Exec: map[string]string{
-			"query": "claude --print {query}",
+			"query": `claude --print -- "{query}"`,
 		},
 	},
 	"ollama": {

@@ -47,17 +47,17 @@ func (a *GrepAdapter) Execute(ctx context.Context, command string, src config.So
 	// First attempt: build the grep command in default mode (BRE).
 	// If the LLM-generated query contains regex metacharacters that
 	// don't parse, we retry with grep -F (fixed strings) below.
-	cmdStr := a.buildCommand(command, src, searchPath, false)
+	args := a.buildArgs(command, src, searchPath, false)
 
 	opts := execx.RunOpts{Timeout: timeout}
-	res, err := execx.RunShell(ctx, cmdStr, opts)
+	res, err := execx.Run(ctx, "grep", args, opts)
 	if err != nil && isGrepRegexError(string(res.Stderr)) {
 		// Retry with -F (fixed-string) so unescaped parens, +, ?, {n}
 		// in the query are treated as literal characters. This is the
 		// fallback for issue #14 Bug C: the LLM sometimes generates
 		// regex patterns the BRE parser rejects.
-		cmdStr = a.buildCommand(command, src, searchPath, true)
-		res, err = execx.RunShell(ctx, cmdStr, opts)
+		args = a.buildArgs(command, src, searchPath, true)
+		res, err = execx.Run(ctx, "grep", args, opts)
 	}
 
 	if res.TimedOut {
@@ -102,32 +102,29 @@ func (a *GrepAdapter) Execute(ctx context.Context, command string, src config.So
 	return result, nil
 }
 
-// buildCommand constructs the grep command string with include/exclude
-// patterns. When fixedString is true, -F is added so the query is
+// buildArgs constructs the grep arguments with include/exclude patterns.
+// They go straight to grep, not through a shell. When fixedString is true, -F is added so the query is
 // treated as a literal string (issue #14 Bug C fallback).
-func (a *GrepAdapter) buildCommand(query string, src config.Source, searchPath string, fixedString bool) string {
-	var parts []string
+func (a *GrepAdapter) buildArgs(query string, src config.Source, searchPath string, fixedString bool) []string {
+	var args []string
 	if fixedString {
-		parts = append(parts, "grep", "-rnF")
+		args = append(args, "-rnF")
 	} else {
-		parts = append(parts, "grep", "-rn")
+		args = append(args, "-rn")
 	}
 
 	// Add include patterns from search config
 	if src.Search != nil {
 		for _, pattern := range src.Search.Include {
-			parts = append(parts, fmt.Sprintf("--include=%q", pattern))
+			args = append(args, "--include="+pattern)
 		}
 		for _, pattern := range src.Search.Exclude {
-			parts = append(parts, fmt.Sprintf("--exclude=%q", pattern))
-			parts = append(parts, fmt.Sprintf("--exclude-dir=%q", pattern))
+			args = append(args, "--exclude="+pattern, "--exclude-dir="+pattern)
 		}
 	}
 
-	parts = append(parts, fmt.Sprintf("%q", query))
-	parts = append(parts, searchPath)
-
-	return strings.Join(parts, " ")
+	// -e keeps a query that starts with "-" from being read as a flag.
+	return append(args, "-e", query, "--", searchPath)
 }
 
 // isGrepRegexError detects the BSD/GNU grep error messages produced
